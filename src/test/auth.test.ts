@@ -1,82 +1,67 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { createElement } from "react";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { AuthProvider, useAuth } from "@/context/AuthContext";
 
-describe("AuthContext", () => {
-  beforeEach(() => {
-    sessionStorage.clear();
-    localStorage.clear();
+const mocks = vi.hoisted(() => ({
+  onAuthStateChange: vi.fn(),
+  rpc: vi.fn(),
+  signInWithPassword: vi.fn(),
+  signOut: vi.fn(),
+}));
+
+vi.mock("@/integrations/supabase/client", () => ({
+  supabase: {
+    auth: {
+      onAuthStateChange: mocks.onAuthStateChange,
+      signInWithPassword: mocks.signInWithPassword,
+      signOut: mocks.signOut,
+    },
+    rpc: mocks.rpc,
+  },
+}));
+
+function useTestAuth(staff: boolean, restoredUser = false) {
+  const user = { id: "fixture-user" };
+  mocks.rpc.mockResolvedValue({ data: staff, error: null });
+  mocks.signInWithPassword.mockResolvedValue({ data: { user }, error: null });
+  mocks.signOut.mockResolvedValue({ error: null });
+  mocks.onAuthStateChange.mockImplementation((callback) => {
+    callback("INITIAL_SESSION", restoredUser ? { user } : null);
+    return { data: { subscription: { unsubscribe: vi.fn() } } };
   });
-
-  afterEach(() => {
-    sessionStorage.clear();
-    localStorage.clear();
+  return renderHook(useAuth, {
+    wrapper: ({ children }) => createElement(AuthProvider, { children }),
   });
+}
 
-  describe("login", () => {
-    it("should return false for incorrect password", () => {
-      const password = "wrongpassword";
-      const result = password === "waffle123";
-      expect(result).toBe(false);
-    });
-
-    it("should return true for correct password", () => {
-      const password = "waffle123";
-      const result = password === "waffle123";
-      expect(result).toBe(true);
-    });
-
-    it("should store session in sessionStorage on successful login", () => {
-      sessionStorage.setItem("waffle_admin_session", "true");
-      expect(sessionStorage.getItem("waffle_admin_session")).toBe("true");
-    });
-
-    it("should initialize with false when no session exists", () => {
-      const isLoggedIn = sessionStorage.getItem("waffle_admin_session") === "true";
-      expect(isLoggedIn).toBe(false);
-    });
-
-    it("should initialize with true when session exists", () => {
-      sessionStorage.setItem("waffle_admin_session", "true");
-      const isLoggedIn = sessionStorage.getItem("waffle_admin_session") === "true";
-      expect(isLoggedIn).toBe(true);
-    });
-  });
-
-  describe("logout", () => {
-    it("should clear sessionStorage on logout", () => {
-      sessionStorage.setItem("waffle_admin_session", "true");
+describe("staff authentication", () => {
+  it("ignores the old browser session flag", async () => {
+    sessionStorage.setItem("waffle_admin_session", "true");
+    try {
+      const { result } = useTestAuth(false);
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(result.current.isLoggedIn).toBe(false);
+    } finally {
       sessionStorage.removeItem("waffle_admin_session");
-      localStorage.removeItem("waffle_admin");
-      expect(sessionStorage.getItem("waffle_admin_session")).toBeNull();
-    });
-
-    it("should clear localStorage on logout", () => {
-      localStorage.setItem("waffle_admin", "some_data");
-      localStorage.removeItem("waffle_admin");
-      expect(localStorage.getItem("waffle_admin")).toBeNull();
-    });
-
-    it("should clear both storages on logout", () => {
-      sessionStorage.setItem("waffle_admin_session", "true");
-      localStorage.setItem("waffle_admin", "some_data");
-      sessionStorage.removeItem("waffle_admin_session");
-      localStorage.removeItem("waffle_admin");
-      expect(sessionStorage.getItem("waffle_admin_session")).toBeNull();
-      expect(localStorage.getItem("waffle_admin")).toBeNull();
-    });
+    }
   });
 
-  describe("session security", () => {
-    it("should use sessionStorage (session-only) not localStorage", () => {
-      sessionStorage.setItem("waffle_admin_session", "true");
-      const fromSession = sessionStorage.getItem("waffle_admin_session");
-      const fromLocal = localStorage.getItem("waffle_admin_session");
-      expect(fromSession).toBe("true");
-      expect(fromLocal).toBeNull();
+  it("denies an ordinary signed-in account", async () => {
+    const { result } = useTestAuth(false, true);
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.isLoggedIn).toBe(false);
+    await act(async () => {
+      await expect(result.current.login("staff@example.test", "fixture-password"))
+        .rejects.toThrow("cannot access");
     });
+    expect(mocks.signOut).toHaveBeenCalledWith({ scope: "local" });
+  });
 
-    it("should require authentication for admin operations", () => {
-      const isLoggedIn = sessionStorage.getItem("waffle_admin_session") === "true";
-      expect(isLoggedIn).toBe(false);
-    });
+  it("allows a verified staff account and clears access on sign-out", async () => {
+    const { result } = useTestAuth(true, true);
+    await waitFor(() => expect(result.current.isLoggedIn).toBe(true));
+    await act(() => result.current.logout());
+    expect(result.current.isLoggedIn).toBe(false);
   });
 });

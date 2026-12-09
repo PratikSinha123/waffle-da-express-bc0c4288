@@ -19,7 +19,12 @@ class SupabaseService {
 
   // --- AUTHENTICATION ---
   Future<AuthResponse> login(String email, String password) async {
-    return await client.auth.signInWithPassword(email: email, password: password);
+    final response = await client.auth.signInWithPassword(email: email, password: password);
+    if (!await canAccessOrders()) {
+      await logout();
+      throw StateError('This account cannot access staff orders.');
+    }
+    return response;
   }
 
   Future<void> logout() async {
@@ -27,6 +32,11 @@ class SupabaseService {
   }
 
   User? get currentUser => client.auth.currentUser;
+
+  Future<bool> canAccessOrders() async {
+    if (currentUser == null) return false;
+    return await client.rpc('is_order_staff') == true;
+  }
 
   // --- ORDERS ---
   Future<List<OrderModel>> fetchOrders() async {

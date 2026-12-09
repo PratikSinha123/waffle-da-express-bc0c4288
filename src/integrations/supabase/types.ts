@@ -247,7 +247,9 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      is_order_staff: { Args: Record<PropertyKey, never>; Returns: boolean }
+      save_admin_fcm_token: { Args: { fcm_token: string }; Returns: undefined }
+      track_order_status: { Args: { private_token: string }; Returns: string | null }
     }
     Enums: {
       [_ in never]: never

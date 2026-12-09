@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'config/theme.dart';
 import 'providers/admin_provider.dart';
 import 'services/notification_service.dart';
@@ -38,15 +37,16 @@ class _WaffleExpressAdminAppState extends State<WaffleExpressAdminApp> {
 
   Future<void> _checkInitialAuth() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final persistentLoggedIn = prefs.getBool('is_admin_logged_in') ?? false;
-      final supabaseUser = SupabaseService.instance.currentUser != null;
+      final hasStaffAccess = await SupabaseService.instance.canAccessOrders();
 
       if (mounted) {
         setState(() {
-          _isLoggedIn = persistentLoggedIn || supabaseUser;
+          _isLoggedIn = hasStaffAccess;
           _checkingAuth = false;
         });
+      }
+      if (hasStaffAccess) {
+        NotificationService.instance.syncFcmToken();
       }
     } catch (e) {
       debugPrint('Auth check error: $e');
@@ -58,9 +58,7 @@ class _WaffleExpressAdminAppState extends State<WaffleExpressAdminApp> {
     }
   }
 
-  Future<void> _handleLogout() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('is_admin_logged_in', false);
+  void _handleLogout() {
     if (mounted) {
       setState(() {
         _isLoggedIn = false;
@@ -83,28 +81,27 @@ class _WaffleExpressAdminAppState extends State<WaffleExpressAdminApp> {
       );
     }
 
-    return ChangeNotifierProvider(
-      create: (_) => AdminProvider()
-        ..initRealtimeOrders()
-        ..fetchMenuItems()
-        ..fetchOffers()
-        ..fetchSettings(),
-      child: MaterialApp(
+    return MaterialApp(
         title: 'Waffle Da Express Admin',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,
         home: _isLoggedIn
-            ? MainNavigationScreen(
-                onLogout: _handleLogout,
+            ? ChangeNotifierProvider(
+                create: (_) => AdminProvider()
+                  ..initRealtimeOrders()
+                  ..fetchMenuItems()
+                  ..fetchOffers()
+                  ..fetchSettings(),
+                child: MainNavigationScreen(onLogout: _handleLogout),
               )
             : LoginScreen(
                 onLoginSuccess: () {
+                  NotificationService.instance.syncFcmToken();
                   setState(() {
                     _isLoggedIn = true;
                   });
                 },
               ),
-      ),
     );
   }
 }

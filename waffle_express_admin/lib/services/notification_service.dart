@@ -11,9 +11,22 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   try {
     await Firebase.initializeApp();
     debugPrint('Handling background FCM message: ${message.messageId}');
+    // When FCM includes a notification payload, Android displays it on waffle_loud_order_alarm_v4.
+    // Only render a local notification here for data-only messages to avoid duplicates.
+    if (message.notification != null) return;
+
+    final data = message.data;
+    final orderId = data['order_id'] ?? data['orderId'] ?? '';
+    final customerName = data['customer_name'] ?? '';
+    final phone = data['phone'] ?? '';
+    final total = data['total'] ?? '';
+    final fallbackBody = orderId.isNotEmpty
+        ? 'Order #$orderId${customerName.isNotEmpty ? ' • $customerName' : ''}${phone.isNotEmpty ? ' ($phone)' : ''}${total.isNotEmpty ? ' • ₹$total' : ''}'
+        : 'Check order dashboard';
+
     await NotificationService.instance.showHighPriorityNotification(
-      title: message.notification?.title ?? message.data['title'] ?? '🧇 NEW ORDER RECEIVED!',
-      body: message.notification?.body ?? message.data['body'] ?? 'Check order dashboard',
+      title: data['title'] ?? '🧇 NEW ORDER RECEIVED!',
+      body: data['body'] ?? fallbackBody,
     );
   } catch (e) {
     debugPrint('Background message error: $e');
@@ -25,58 +38,69 @@ class NotificationService {
   NotificationService._internal();
 
   final FlutterLocalNotificationsPlugin _notificationsPlugin = FlutterLocalNotificationsPlugin();
-  bool _initialized = false;
+  bool _localInitialized = false;
+  bool _fcmInitialized = false;
 
-  Future<void> initialize() async {
-    if (_initialized) return;
+  Future<void> _ensureLocalNotificationsInitialized({bool requestPermissions = false}) async {
+    if (!_localInitialized) {
+      const AndroidInitializationSettings initializationSettingsAndroid =
+          AndroidInitializationSettings('@mipmap/ic_launcher');
 
-    const AndroidInitializationSettings initializationSettingsAndroid =
-        AndroidInitializationSettings('@mipmap/ic_launcher');
-
-    const DarwinInitializationSettings initializationSettingsIOS = DarwinInitializationSettings(
-      requestAlertPermission: true,
-      requestBadgePermission: true,
-      requestSoundPermission: true,
-      requestCriticalPermission: true,
-    );
-
-    const InitializationSettings initializationSettings = InitializationSettings(
-      android: initializationSettingsAndroid,
-      iOS: initializationSettingsIOS,
-    );
-
-    try {
-      await _notificationsPlugin.initialize(
-        settings: initializationSettings,
-        onDidReceiveNotificationResponse: (details) {
-          debugPrint('Notification clicked with payload: ${details.payload}');
-        },
+      const DarwinInitializationSettings initializationSettingsIOS = DarwinInitializationSettings(
+        requestAlertPermission: true,
+        requestBadgePermission: true,
+        requestSoundPermission: true,
+        requestCriticalPermission: true,
       );
 
+      const InitializationSettings initializationSettings = InitializationSettings(
+        android: initializationSettingsAndroid,
+        iOS: initializationSettingsIOS,
+      );
+
+      try {
+        await _notificationsPlugin.initialize(
+          settings: initializationSettings,
+          onDidReceiveNotificationResponse: (details) {
+            debugPrint('Notification clicked with payload: ${details.payload}');
+          },
+        );
+
+        final androidImplementation = _notificationsPlugin
+            .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+
+        const AndroidNotificationChannel loudOrderChannel = AndroidNotificationChannel(
+          'waffle_loud_order_alarm_v4',
+          'Loud Order Ring Alerts',
+          description: 'Loud bell chime and popup alert for incoming orders',
+          importance: Importance.max,
+          playSound: true,
+          sound: RawResourceAndroidNotificationSound('order_chime'),
+          enableVibration: true,
+          showBadge: true,
+        );
+
+        await androidImplementation?.createNotificationChannel(loudOrderChannel);
+        _localInitialized = true;
+      } catch (e) {
+        debugPrint('Local notifications setup notice: $e');
+      }
+    }
+
+    if (requestPermissions) {
       final androidImplementation = _notificationsPlugin
           .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-      
-      const AndroidNotificationChannel loudOrderChannel = AndroidNotificationChannel(
-        'waffle_loud_order_alarm_v4',
-        'Loud Order Ring Alerts',
-        description: 'Loud bell chime and popup alert for incoming orders',
-        importance: Importance.max,
-        playSound: true,
-        sound: RawResourceAndroidNotificationSound('order_chime'),
-        enableVibration: true,
-        showBadge: true,
-      );
-
-      await androidImplementation?.createNotificationChannel(loudOrderChannel);
       await androidImplementation?.requestNotificationsPermission();
       try {
         await androidImplementation?.requestExactAlarmsPermission();
       } catch (_) {}
-    } catch (e) {
-      debugPrint('Local notifications setup notice: $e');
     }
+  }
 
-    _initialized = true;
+  Future<void> initialize() async {
+    await _ensureLocalNotificationsInitialized(requestPermissions: true);
+    if (_fcmInitialized) return;
+    _fcmInitialized = true;
     _initFirebaseFcmInBackground();
   }
 
@@ -98,11 +122,7 @@ class NotificationService {
         debugPrint('FCM topic error: $e');
       });
 
-      String? token = await FirebaseMessaging.instance.getToken();
-      if (token != null) {
-        debugPrint('FCM REGISTERED DEVICE TOKEN: $token');
-        _saveFcmTokenToSupabase(token);
-      }
+      await syncFcmToken();
 
       FirebaseMessaging.instance.onTokenRefresh.listen((newToken) {
         debugPrint('FCM TOKEN REFRESHED: $newToken');
@@ -111,9 +131,16 @@ class NotificationService {
 
       FirebaseMessaging.onMessage.listen((RemoteMessage message) {
         debugPrint('Got FCM message in foreground: ${message.messageId}');
+        final data = message.data;
+        final phone = data['phone']?.toString() ?? '';
+        final customerName = data['customer_name']?.toString() ?? '';
+        final rawBody = message.notification?.body ?? data['body'] ?? 'Check order dashboard';
+        final body = (phone.isNotEmpty && !rawBody.contains(phone))
+            ? '$rawBody\n$customerName ($phone)'
+            : rawBody;
         showHighPriorityNotification(
-          title: message.notification?.title ?? message.data['title'] ?? '🧇 NEW ORDER RECEIVED!',
-          body: message.notification?.body ?? message.data['body'] ?? 'Check order dashboard',
+          title: message.notification?.title ?? data['title'] ?? '🧇 NEW ORDER RECEIVED!',
+          body: body,
         );
       });
     } catch (e) {
@@ -121,39 +148,43 @@ class NotificationService {
     }
   }
 
-  Future<void> _saveFcmTokenToSupabase(String token) async {
+  Future<void> syncFcmToken() async {
+    if (SupabaseService.instance.currentUser == null) return;
     try {
-      await SupabaseService.instance.client.from('settings').upsert({
-        'key': 'admin_fcm_token',
-        'value': token,
-        'updated_at': DateTime.now().toIso8601String(),
-      });
-      await SupabaseService.instance.client.from('push_subscriptions').upsert({
-        'endpoint': 'fcm:$token',
-        'p256dh': 'fcm',
-        'auth': 'fcm',
-      }, onConflict: 'endpoint');
+      await Firebase.initializeApp();
+      final token = await FirebaseMessaging.instance.getToken();
+      if (token != null && token.isNotEmpty) {
+        debugPrint('FCM REGISTERED DEVICE TOKEN: $token');
+        await _saveFcmTokenToSupabase(token);
+      }
+    } catch (e) {
+      debugPrint('FCM token sync notice: $e');
+    }
+  }
+
+  Future<void> _saveFcmTokenToSupabase(String token) async {
+    if (SupabaseService.instance.currentUser == null) return;
+    try {
+      await SupabaseService.instance.client.rpc(
+        'save_admin_fcm_token',
+        params: {'fcm_token': token},
+      );
     } catch (e) {
       debugPrint('Error saving FCM token to Supabase: $e');
     }
   }
 
   Future<bool> forceNotificationCheck() async {
+    await _ensureLocalNotificationsInitialized(requestPermissions: true);
     final androidImplementation = _notificationsPlugin
         .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
 
     final granted = await androidImplementation?.requestNotificationsPermission() ?? true;
+    await syncFcmToken();
     try {
-      await androidImplementation?.requestExactAlarmsPermission();
-    } catch (_) {}
-
-    try {
-      String? token = await FirebaseMessaging.instance.getToken();
-      if (token != null) {
-        await _saveFcmTokenToSupabase(token);
-      }
+      await FirebaseMessaging.instance.subscribeToTopic('admin_orders');
     } catch (e) {
-      debugPrint('Force check token error: $e');
+      debugPrint('Force check topic error: $e');
     }
 
     await showHighPriorityNotification(
@@ -182,9 +213,7 @@ class NotificationService {
     required String title,
     required String body,
   }) async {
-    if (!_initialized) {
-      await initialize();
-    }
+    await _ensureLocalNotificationsInitialized();
 
     // Android: Maximum priority with aggressive buzzer & vibration (Swiggy/Zomato style)
     final AndroidNotificationDetails androidDetails = AndroidNotificationDetails(

@@ -143,6 +143,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         },
                       ),
                     ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.sync),
+                        label: const Text('SYNC FCM TOKEN & PERMISSIONS'),
+                        onPressed: () async {
+                          final messenger = ScaffoldMessenger.of(context);
+                          final granted = await NotificationService.instance.forceNotificationCheck();
+                          if (mounted) {
+                            messenger.showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  granted
+                                      ? 'Push permissions active and FCM token synced!'
+                                      : 'Please allow notifications in Android Settings > Apps > Waffle Express Admin.',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                    ),
                   ],
                 ),
               ),

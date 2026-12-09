@@ -1,5 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { sendOrderPushNotifications } from "../_shared/orderPush.ts";
+import { isAuthorizedStaffOrWorker } from "../_shared/staffAuth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -111,6 +113,13 @@ serve(async (req) => {
     return new Response(null, { headers: corsHeaders });
   }
 
+  if (!await isAuthorizedStaffOrWorker(req)) {
+    return new Response(JSON.stringify({ error: "Unauthorized" }), {
+      status: 401,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+
   const supabase = createClient(
     Deno.env.get("SUPABASE_URL")!,
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
@@ -139,64 +148,22 @@ serve(async (req) => {
     }
 
     if (action === "send") {
-      const { title, body, orderId } = await req.json();
+      const { title, body, orderId, customerName, phone, orderType, total, itemsCount } = await req.json();
       const keys = await getOrCreateVapidKeys(supabase);
-
-      // Fetch FCM device token from settings table
-      const { data: fcmSetting } = await supabase
-        .from("settings")
-        .select("value")
-        .eq("key", "admin_fcm_token")
-        .maybeSingle();
-
-      const adminFcmToken = fcmSetting?.value;
-      let fcmSent = false;
-
-      const fcmTargets = [];
-      if (adminFcmToken) fcmTargets.push(adminFcmToken);
-      fcmTargets.push("/topics/admin_orders");
 
       const fcmPayloadTitle = title || "🧇 NEW ORDER RECEIVED!";
       const fcmPayloadBody = body || "Check order dashboard";
-
-      for (const target of fcmTargets) {
-        try {
-          const fcmServerKey = Deno.env.get("FCM_SERVER_KEY") || "";
-          const fcmRes = await fetch("https://fcm.googleapis.com/fcm/send", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "Authorization": `key=${fcmServerKey}`,
-            },
-            body: JSON.stringify({
-              to: target,
-              priority: "high",
-              content_available: true,
-              time_to_live: 2419200,
-              notification: {
-                title: fcmPayloadTitle,
-                body: fcmPayloadBody,
-                sound: "default",
-                android_channel_id: "waffle_high_priority_orders_v2",
-                default_sound: true,
-                default_vibrate_timings: true,
-                visibility: "public",
-              },
-              data: {
-                title: fcmPayloadTitle,
-                body: fcmPayloadBody,
-                orderId: orderId,
-                click_action: "FLUTTER_NOTIFICATION_CLICK",
-              },
-            }),
-          });
-          if (fcmRes.ok || fcmRes.status === 200) {
-            fcmSent = true;
-          }
-        } catch (e) {
-          console.error("FCM send error:", e);
-        }
-      }
+      const fcmResult = await sendOrderPushNotifications({
+        orderId: orderId || "MANUAL",
+        customerName: customerName || "Customer",
+        phone: phone || "",
+        orderType: orderType || "Order",
+        total: Number(total ?? 0),
+        itemsCount: Number(itemsCount ?? 1),
+        title: fcmPayloadTitle,
+        body: fcmPayloadBody,
+      });
+      const fcmSent = fcmResult.sent > 0;
 
       const { data: subscriptions } = await supabase
         .from("push_subscriptions")
@@ -249,7 +216,7 @@ serve(async (req) => {
     });
   } catch (e) {
     console.error("Push notify error:", e);
-    return new Response(JSON.stringify({ error: e.message }), {
+    return new Response(JSON.stringify({ error: e instanceof Error ? e.message : String(e) }), {
       status: 500,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });

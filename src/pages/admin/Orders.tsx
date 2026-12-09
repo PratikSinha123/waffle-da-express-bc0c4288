@@ -4,11 +4,15 @@ import { useToast } from "@/hooks/use-toast";
 import { Search, ChevronDown, Trash2, Bell, Phone, MapPin, Calendar, Clock, CreditCard, Banknote } from "lucide-react";
 import { OrderStatus } from "@/context/OrderContext";
 
+const storeDate = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata" });
+
 const Orders: React.FC = () => {
   const { orders, updateOrderStatus, deleteOrder } = useOrders();
   const { toast } = useToast();
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedOrder, setExpandedOrder] = useState<string | null>(null);
+  const today = storeDate.format(new Date());
+  const todaysOrders = orders.filter((order) => storeDate.format(new Date(order.createdAt)) === today).length;
 
   const filteredOrders = orders.filter(
     (o) =>
@@ -21,6 +25,7 @@ const Orders: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      <p className="text-xl font-semibold">{todaysOrders} {todaysOrders === 1 ? "order" : "orders"} today</p>
       <div className="relative">
         <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
         <input

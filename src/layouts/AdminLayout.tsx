@@ -78,20 +78,30 @@ const AdminLayout: React.FC = () => {
 
       {/* Main Content */}
       <main className="flex-1 overflow-y-auto">
-        <header className="h-16 border-b border-border bg-card/80 backdrop-blur-md flex items-center justify-between px-8 sticky top-0 z-10">
+        <header className="h-16 border-b border-border bg-card/80 backdrop-blur-md flex items-center justify-between px-4 md:px-8 sticky top-0 z-10">
           <h2 className="text-lg font-semibold">
             {navItems.find(n => n.path === location.pathname)?.label || "Admin"}
           </h2>
           <div className="flex items-center gap-4">
-            <button className="relative p-2 rounded-full hover:bg-secondary transition-colors">
+            <Link to="/admin/orders" aria-label="Orders" className="relative p-2 rounded-full hover:bg-secondary transition-colors">
               <Bell className="w-5 h-5" />
               {unseenCount > 0 && (
                 <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-accent rounded-full animate-pulse" />
               )}
+            </Link>
+            <button className="md:hidden p-2 text-destructive" onClick={logout} aria-label="Sign out">
+              <LogOut className="w-5 h-5" />
             </button>
           </div>
         </header>
-        <div className="p-8">
+        <nav aria-label="Staff pages" className="flex overflow-x-auto gap-4 border-b px-4 py-3 text-sm md:hidden">
+          {navItems.map((item) => (
+            <Link key={item.path} to={item.path} aria-current={item.path === location.pathname ? "page" : undefined} className="whitespace-nowrap aria-[current=page]:font-bold">
+              {item.label}
+            </Link>
+          ))}
+        </nav>
+        <div className="p-4 md:p-8">
           <Outlet />
         </div>
       </main>

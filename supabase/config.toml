@@ -1,1 +1,12 @@
-project_id = "fqmnxbologxjgrrhmyqy"
+project_id = "ytlyquodnssesdcyrdrf"
+[functions.place-order]
+verify_jwt = false
+
+[functions.whatsapp-notify]
+verify_jwt = false
+
+[functions.push-notify]
+verify_jwt = false
+
+[functions.send-order-notification]
+verify_jwt = false

@@ -42,12 +42,10 @@ export const useNativePush = () => {
       await PushNotifications.addListener('registration', async (token) => {
         console.log('✅ FCM token received:', token.value);
 
-        // Save the FCM token to Supabase for push delivery
-        const { error } = await supabase.from('push_subscriptions').upsert({
-          endpoint: token.value,   // FCM token as endpoint
-          p256dh: 'fcm_token',     // Flag to distinguish from web push
-          auth: 'native',          // Mark as native platform
-        }, { onConflict: 'endpoint' });
+        // Save the FCM token to Supabase via staff-only RPC
+        const { error } = await supabase.rpc('save_admin_fcm_token', {
+          fcm_token: token.value,
+        });
 
         if (error) {
           console.error('Error saving FCM token:', error);

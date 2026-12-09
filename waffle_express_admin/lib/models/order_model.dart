@@ -18,8 +18,26 @@ class OrderItemModel {
     int qty = (json['quantity'] as num?)?.toInt() ?? 1;
 
     if (json['menuItem'] != null && json['menuItem'] is Map) {
-      name = json['menuItem']['name']?.toString() ?? 'Item';
-      price = (json['menuItem']['price'] as num?)?.toDouble() ?? 0.0;
+      final baseName = json['menuItem']['name']?.toString() ?? 'Item';
+      final sizeLabel = json['selectedPriceLabel']?.toString();
+      final addOns = (json['selectedAddOns'] is List)
+          ? (json['selectedAddOns'] as List)
+              .map((a) => a is Map ? a['name']?.toString() ?? '' : '')
+              .where((s) => s.isNotEmpty)
+              .toList()
+          : <String>[];
+      final addOnTotal = (json['selectedAddOns'] is List)
+          ? (json['selectedAddOns'] as List)
+              .fold<double>(0.0, (sum, a) => sum + (a is Map ? (a['price'] as num?)?.toDouble() ?? 0.0 : 0.0))
+          : 0.0;
+      name = sizeLabel != null && sizeLabel.isNotEmpty ? '$baseName ($sizeLabel)' : baseName;
+      if (addOns.isNotEmpty) {
+        name = '$name + ${addOns.join(', ')}';
+      }
+      final basePrice = (json['selectedPrice'] as num?)?.toDouble() ??
+          (json['menuItem']['price'] as num?)?.toDouble() ??
+          0.0;
+      price = basePrice + addOnTotal;
     } else if (json['name'] != null) {
       name = json['name'].toString();
       price = (json['price'] as num?)?.toDouble() ?? 0.0;

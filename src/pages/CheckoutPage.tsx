@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useCart } from "@/context/CartContext";
-import { useOrders, OrderType } from "@/context/OrderContext";
+import type { OrderType } from "@/context/OrderContext";
+import { supabase } from "@/integrations/supabase/client";
 import { useNavigate } from "react-router-dom";
 import { useToast } from "@/hooks/use-toast";
 import { Truck, Store, UtensilsCrossed, Loader2, Banknote } from "lucide-react";
@@ -15,51 +16,67 @@ const orderTypeOptions: { type: OrderType; icon: typeof Truck; label: string; de
 
 const CheckoutPage = () => {
   const { items, subtotal, deliveryFee, total, clearCart, orderType, setOrderType, hasStallItems } = useCart();
-  const { addOrder } = useOrders();
   const navigate = useNavigate();
   const { toast } = useToast();
 
   const [form, setForm] = useState({ name: "", phone: "", address: "", notes: "" });
   const [isProcessing, setIsProcessing] = useState(false);
+  const orderRequest = useRef<{ contents: string; token: string } | null>(null);
+  const requestInFlight = useRef(false);
   const needsAddress = orderType === "Delivery";
 
   const { isShopOpen: shopOpen } = useShopStatus();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (requestInFlight.current) return;
     if (!shopOpen) { toast({ title: "We're closed right now", description: "We're not accepting orders right now.", variant: "destructive" }); return; }
     if (!form.name.trim() || !form.phone.trim()) { toast({ title: "Please fill name and phone number", variant: "destructive" }); return; }
     if (needsAddress && !form.address.trim()) { toast({ title: "Please fill delivery address", variant: "destructive" }); return; }
     if (items.length === 0) { toast({ title: "Your cart is empty", variant: "destructive" }); return; }
 
+    requestInFlight.current = true;
     setIsProcessing(true);
 
     try {
-      const orderId = addOrder({
-        items,
+      const body = {
+        items: items.map((item) => ({
+          menuItemId: item.menuItem.id,
+          quantity: item.quantity,
+          size: item.selectedPrice === item.menuItem.price ? "regular" : "large",
+          addOnIds: item.selectedAddOns.map((addOn) => addOn.id),
+          stall: item.isStallItem === true,
+        })),
         customerName: form.name.trim(),
         phone: form.phone.trim(),
-        address: needsAddress ? form.address.trim() : `${orderType} - No address needed`,
+        address: needsAddress ? form.address.trim() : "",
         notes: form.notes.trim(),
-        paymentMethod: "Cash On Delivery",
         orderType,
-        subtotal,
-        deliveryFee,
-        total,
+        expectedTotal: total,
+      };
+      const contents = JSON.stringify(body);
+      if (orderRequest.current?.contents !== contents) {
+        orderRequest.current = { contents, token: crypto.randomUUID() };
+      }
+      const { token } = orderRequest.current;
+      const { data, error } = await supabase.functions.invoke<{ orderId: string }>("place-order", {
+        body: { ...body, token },
       });
+      if (error || !data?.orderId) {
+        const details = error?.context instanceof Response
+          ? await error.context.json().catch(() => null)
+          : null;
+        throw new Error(details?.message || "Could not confirm your order. Please try again.");
+      }
 
       clearCart();
-      try {
-        localStorage.setItem("waffle_customer_phone", form.phone.trim());
-        localStorage.setItem("waffle_last_order_id", orderId);
-      } catch (e) {
-        console.error("Failed to save to localStorage:", e);
-      }
-      toast({ title: "Order placed successfully! 🧇", description: `Your Order ID is ${orderId}` });
-      navigate(`/track-order?id=${orderId}`);
-    } catch (err: any) {
+      toast({ title: "Order placed", description: `Your order ID is ${data.orderId}` });
+      navigate(`/track-order#token=${token}`);
+    } catch (err) {
+      toast({ title: "Order could not be confirmed", description: err instanceof Error ? err.message : undefined, variant: "destructive" });
+    } finally {
+      requestInFlight.current = false;
       setIsProcessing(false);
-      toast({ title: "Order failed", description: err.message || "Failed to place order. Try again.", variant: "destructive" });
     }
   };
 

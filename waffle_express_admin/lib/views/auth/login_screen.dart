@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../../config/theme.dart';
+import '../../services/supabase_service.dart';
 
 class LoginScreen extends StatefulWidget {
   final VoidCallback onLoginSuccess;
@@ -11,32 +11,35 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _isLoading = false;
   String? _errorMessage;
 
   Future<void> _handleLogin() async {
+    if (_isLoading) return;
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
 
-    final password = _passwordController.text.trim();
-
-    if (password == 'waffle123') {
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setBool('is_admin_logged_in', true);
-      } catch (e) {
-        debugPrint('SharedPreferences login error: $e');
-      }
-      widget.onLoginSuccess();
-    } else {
+    try {
+      await SupabaseService.instance.login(_emailController.text.trim(), _passwordController.text);
+      if (mounted) widget.onLoginSuccess();
+    } catch (_) {
+      if (!mounted) return;
       setState(() {
-        _errorMessage = 'Incorrect admin passcode';
+        _errorMessage = 'Could not sign in. Check your staff email and password.';
         _isLoading = false;
       });
     }
+  }
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
   }
 
   @override
@@ -114,16 +117,21 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 16),
                 ],
 
-                // Single Passcode Field
+                TextField(
+                  controller: _emailController,
+                  keyboardType: TextInputType.emailAddress,
+                  autofillHints: const [AutofillHints.username],
+                  decoration: const InputDecoration(labelText: 'Staff email'),
+                ),
+                const SizedBox(height: 12),
                 TextField(
                   controller: _passwordController,
                   obscureText: true,
-                  autofocus: true,
+                  autofillHints: const [AutofillHints.password],
                   onSubmitted: (_) => _handleLogin(),
                   style: const TextStyle(color: AppTheme.textDark),
                   decoration: const InputDecoration(
-                    labelText: 'Admin Passcode',
-                    hintText: 'Enter passcode',
+                    labelText: 'Password',
                     prefixIcon: Icon(Icons.lock_outline, color: AppTheme.textMuted),
                   ),
                 ),
@@ -144,7 +152,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           )
                         : const Text(
-                            'SIGN IN TO DASHBOARD',
+                            'SIGN IN',
                             style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 0.8),
                           ),
                   ),

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
+import React, { createContext, useContext, useState, useEffect } from "react";
 import { CartItem } from "./CartContext";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -36,11 +36,8 @@ export interface Offer {
 
 interface OrderContextType {
   orders: Order[];
-  addOrder: (order: Omit<Order, "id" | "status" | "createdAt" | "seen">) => string;
   updateOrderStatus: (id: string, status: OrderStatus) => void;
   deleteOrder: (id: string) => void;
-  getOrder: (id: string) => Order | undefined;
-  getOrdersByPhone: (phone: string) => Order[];
   unseenCount: number;
   markAllSeen: () => void;
   offers: Offer[];
@@ -83,29 +80,26 @@ const rowToOffer = (row: any): Offer => ({
   validUntil: row.valid_until || "",
 });
 
-export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const OrderProvider: React.FC<{ children: React.ReactNode; staffMode?: boolean }> = ({ children, staffMode = false }) => {
   const [orders, setOrders] = useState<Order[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
   const [loading, setLoading] = useState(true);
-  const prevOrderCountRef = useRef(0);
-
-  // Fetch initial data
   useEffect(() => {
-    const fetchAll = async () => {
-      const [ordersRes, offersRes] = await Promise.all([
-        supabase.from("orders").select("*").order("created_at", { ascending: false }),
-        supabase.from("offers").select("*").order("created_at", { ascending: false }),
-      ]);
-      if (ordersRes.data) setOrders(ordersRes.data.map(rowToOrder));
-      if (offersRes.data) setOffers(offersRes.data.map(rowToOffer));
-      prevOrderCountRef.current = ordersRes.data?.length ?? 0;
-      setLoading(false);
+    let active = true;
+    const load = async () => {
+      const { data } = await supabase.from("offers").select("*").order("created_at", { ascending: false });
+      if (!active) return;
+      if (data) setOffers(data.map(rowToOffer));
+      if (!staffMode) setLoading(false);
     };
-    fetchAll();
-  }, []);
+    void load();
+    return () => { active = false; };
+  }, [staffMode]);
 
   // Realtime subscription for orders + aggressive polling fallback
   useEffect(() => {
+    if (!staffMode) return;
+
     let isActive = true;
     const POLL_INTERVAL = 1500; // 1.5s for near-instant updates
     let timeoutId: ReturnType<typeof setTimeout>;
@@ -141,7 +135,7 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           .from("orders")
           .select("*")
           .order("created_at", { ascending: false });
-        if (data) {
+        if (data && isActive) {
           setOrders((prev) => {
             const newOrders = data.map(rowToOrder);
             const prevKey = prev.map(o => o.id + o.status + o.seen).join("|");
@@ -154,23 +148,24 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         console.error("Orders polling error:", e);
       }
       if (isActive) {
+        setLoading(false);
         timeoutId = setTimeout(poll, POLL_INTERVAL);
       }
     };
 
-    timeoutId = setTimeout(poll, POLL_INTERVAL);
+    void poll();
 
     return () => {
       isActive = false;
       clearTimeout(timeoutId);
       supabase.removeChannel(channel);
     };
-  }, []);
+  }, [staffMode]);
 
   // Realtime subscription for offers
   useEffect(() => {
     const channel = supabase
-      .channel("offers-realtime")
+      .channel(staffMode ? "staff-offers-realtime" : "storefront-offers-realtime")
       .on("postgres_changes", { event: "*", schema: "public", table: "offers" }, (payload) => {
         if (payload.eventType === "INSERT") {
           const newOffer = rowToOffer(payload.new);
@@ -189,83 +184,7 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       .subscribe();
 
     return () => { supabase.removeChannel(channel); };
-  }, []);
-
-  const addOrder = (orderData: Omit<Order, "id" | "status" | "createdAt" | "seen">) => {
-    const id = `WD-${Date.now().toString(36).toUpperCase()}`;
-    const now = new Date().toISOString();
-
-    // Fire push notification IMMEDIATELY (don't wait for DB insert)
-    fetch(
-      `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/push-notify?action=send`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "apikey": import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
-        },
-        body: JSON.stringify({
-          title: "🧇 New Order!",
-          body: `${orderData.customerName} • ${orderData.orderType} • ₹${orderData.total}`,
-          orderId: id,
-        }),
-      }
-    ).catch((e) => console.error("Push notify error:", e));
-
-    // Fire WhatsApp notification
-    fetch(
-      `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/whatsapp-notify`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "apikey": import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
-        },
-        body: JSON.stringify({
-          orderId: id,
-          customerName: orderData.customerName,
-          customerPhone: orderData.phone,
-          orderType: orderData.orderType,
-          total: orderData.total,
-          items: orderData.items,
-          address: orderData.address,
-          notes: orderData.notes,
-        }),
-      }
-    ).catch((e) => console.error("WhatsApp notify error:", e));
-
-    // Insert into DB (async, realtime will update state)
-    supabase.from("orders").insert({
-      id,
-      items: JSON.parse(JSON.stringify(orderData.items)),
-      customer_name: orderData.customerName,
-      phone: orderData.phone,
-      address: orderData.address,
-      notes: orderData.notes,
-      payment_method: orderData.paymentMethod,
-      order_type: orderData.orderType,
-      status: "Order Received",
-      subtotal: orderData.subtotal,
-      delivery_fee: orderData.deliveryFee,
-      total: orderData.total,
-      seen: false,
-      created_at: now,
-    } as any).then(({ error }) => {
-      if (error) console.error("Failed to insert order:", error);
-    });
-
-    // Optimistic update
-    const order: Order = {
-      ...orderData,
-      id,
-      status: "Order Received",
-      createdAt: now,
-      seen: false,
-    };
-    setOrders((prev) => [order, ...prev]);
-
-    return id;
-  };
+  }, [staffMode]);
 
   const updateOrderStatus = (id: string, status: OrderStatus) => {
     const deliveredAt = status === "Delivered" ? new Date().toISOString() : undefined;
@@ -278,38 +197,14 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   };
 
-  const deleteOrder = (id: string) => {
-    // Archive the order before deleting
-    const order = orders.find((o) => o.id === id);
-    if (order) {
-      supabase.from("deleted_orders").insert({
-        id: order.id,
-        customer_name: order.customerName,
-        phone: order.phone,
-        address: order.address,
-        notes: order.notes,
-        items: JSON.parse(JSON.stringify(order.items)),
-        payment_method: order.paymentMethod,
-        order_type: order.orderType,
-        status: order.status,
-        subtotal: order.subtotal,
-        delivery_fee: order.deliveryFee,
-        total: order.total,
-        created_at: order.createdAt,
-      } as any).then(({ error }) => {
-        if (error) console.error("Failed to archive order:", error);
-      });
+  const deleteOrder = async (id: string) => {
+    const { error } = await supabase.from("orders").delete().eq("id", id);
+    if (error) {
+      console.error("Failed to archive order:", error.message);
+      return;
     }
-    setOrders((prev) => prev.filter((o) => o.id !== id));
-    supabase.from("orders").delete().eq("id", id).then(({ error }) => {
-      if (error) console.error("Failed to delete order:", error);
-    });
+    setOrders((prev) => prev.filter((order) => order.id !== id));
   };
-
-  const getOrder = (id: string) => orders.find((o) => o.id === id);
-
-  const getOrdersByPhone = (phone: string) =>
-    orders.filter((o) => o.phone.replace(/\s+/g, "").includes(phone.replace(/\s+/g, "")));
 
   const unseenCount = orders.filter((o) => !o.seen).length;
 
@@ -369,7 +264,7 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   return (
-    <OrderContext.Provider value={{ orders, addOrder, updateOrderStatus, deleteOrder, getOrder, getOrdersByPhone, unseenCount, markAllSeen, offers, addOffer, updateOffer, deleteOffer, loading }}>
+    <OrderContext.Provider value={{ orders, updateOrderStatus, deleteOrder, unseenCount, markAllSeen, offers, addOffer, updateOffer, deleteOffer, loading }}>
       {children}
     </OrderContext.Provider>
   );

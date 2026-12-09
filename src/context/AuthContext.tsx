@@ -1,36 +1,73 @@
-import React, { createContext, useContext, useState } from "react";
+import React, { createContext, useContext, useEffect, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
 
 interface AuthContextType {
   isLoggedIn: boolean;
-  login: (password: string) => boolean;
-  logout: () => void;
+  loading: boolean;
+  login: (email: string, password: string) => Promise<void>;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-const ADMIN_PASSWORD = "waffle123";
-
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Session storage only (resets when browser tab/window is closed or logged out)
-  const [isLoggedIn, setIsLoggedIn] = useState(() => sessionStorage.getItem("waffle_admin_session") === "true");
+  const [userId, setUserId] = useState<string | null | undefined>(undefined);
+  const [verifiedStaffId, setVerifiedStaffId] = useState<string | null>(null);
+  const [checkedUserId, setCheckedUserId] = useState<string | null | undefined>(undefined);
 
-  const login = (password: string) => {
-    if (password === ADMIN_PASSWORD) {
-      setIsLoggedIn(true);
-      sessionStorage.setItem("waffle_admin_session", "true");
-      return true;
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUserId(session?.user.id ?? null);
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!userId) {
+      setCheckedUserId(userId);
+      setVerifiedStaffId(null);
+      return;
     }
-    return false;
+
+    let active = true;
+    void (async () => {
+      let isStaff = false;
+      try {
+        const { data } = await supabase.rpc("is_order_staff");
+        isStaff = data === true;
+      } finally {
+        if (active) {
+          setVerifiedStaffId(isStaff ? userId : null);
+          setCheckedUserId(userId);
+        }
+      }
+    })().catch(() => {});
+    return () => { active = false; };
+  }, [userId]);
+
+  const login = async (email: string, password: string) => {
+    const { data: auth, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error || !auth.user) throw new Error("Could not sign in. Check your email and password.");
+
+    const { data, error: staffError } = await supabase.rpc("is_order_staff");
+    if (staffError || data !== true) {
+      await supabase.auth.signOut({ scope: "local" });
+      throw new Error("This account cannot access Waffle Da staff orders.");
+    }
+    setUserId(auth.user.id);
+    setVerifiedStaffId(auth.user.id);
+    setCheckedUserId(auth.user.id);
   };
 
-  const logout = () => {
-    setIsLoggedIn(false);
-    sessionStorage.removeItem("waffle_admin_session");
-    localStorage.removeItem("waffle_admin");
+  const logout = async () => {
+    setVerifiedStaffId(null);
+    await supabase.auth.signOut({ scope: "local" });
   };
 
+  const isLoggedIn = Boolean(userId && userId === verifiedStaffId);
+  const loading = userId === undefined || userId !== checkedUserId;
   return (
-    <AuthContext.Provider value={{ isLoggedIn, login, logout }}>
+    <AuthContext.Provider value={{ isLoggedIn, loading, login, logout }}>
       {children}
     </AuthContext.Provider>
   );

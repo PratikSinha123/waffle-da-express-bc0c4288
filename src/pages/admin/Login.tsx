@@ -5,21 +5,29 @@ import { useToast } from "@/hooks/use-toast";
 import { LogIn } from "lucide-react";
 
 const Login: React.FC = () => {
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const { login } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
 
-  const from = (location.state as any)?.from?.pathname || "/admin";
+  const requestedPath = location.state?.from?.pathname;
+  const from = typeof requestedPath === "string" && requestedPath.startsWith("/admin/")
+    ? requestedPath
+    : "/admin/orders";
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (login(password)) {
-      toast({ title: "Welcome back, Admin!" });
+    setSubmitting(true);
+    try {
+      await login(email.trim(), password);
       navigate(from, { replace: true });
-    } else {
-      toast({ title: "Wrong password", variant: "destructive" });
+    } catch (error) {
+      toast({ title: error instanceof Error ? error.message : "Sign-in failed", variant: "destructive" });
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -32,18 +40,26 @@ const Login: React.FC = () => {
         </div>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
-            <label className="text-sm font-medium text-muted-foreground ml-1">Password</label>
+            <label htmlFor="staff-email" className="text-sm font-medium text-muted-foreground ml-1">Staff email</label>
+            <input id="staff-email" type="email" autoComplete="username" required
+              value={email} onChange={(e) => setEmail(e.target.value)}
+              className="w-full px-4 py-3 rounded-xl bg-background border border-border" />
+          </div>
+          <div className="space-y-2">
+            <label htmlFor="staff-password" className="text-sm font-medium text-muted-foreground ml-1">Password</label>
             <input
+              id="staff-password"
               type="password"
+              autoComplete="current-password"
+              required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
               className="w-full px-4 py-3 rounded-xl bg-background border border-border text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-              autoFocus
             />
           </div>
-          <button type="submit" className="w-full py-3 rounded-xl waffle-gradient text-primary-foreground font-bold shadow-lg shadow-primary/20 hover:scale-[1.02] active:scale-[0.98] transition-all">
-            <LogIn className="w-4 h-4 inline mr-2" /> Login to Dashboard
+          <button type="submit" disabled={submitting} className="w-full py-3 rounded-xl waffle-gradient text-primary-foreground font-bold shadow-lg shadow-primary/20 disabled:opacity-60">
+            <LogIn className="w-4 h-4 inline mr-2" /> {submitting ? "Signing in…" : "Sign in"}
           </button>
         </form>
       </div>
