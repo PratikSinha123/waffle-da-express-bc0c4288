@@ -4,7 +4,7 @@ import type { OrderType } from "@/context/OrderContext";
 import { supabase } from "@/integrations/supabase/client";
 import { useNavigate } from "react-router-dom";
 import { useToast } from "@/hooks/use-toast";
-import { Truck, Store, UtensilsCrossed, Loader2, Banknote } from "lucide-react";
+import { Truck, Store, UtensilsCrossed, Loader2, Banknote, MapPin } from "lucide-react";
 import ShopClosedBanner from "@/components/ShopClosedBanner";
 import { useShopStatus } from "@/context/ShopStatusContext";
 
@@ -21,11 +21,40 @@ const CheckoutPage = () => {
 
   const [form, setForm] = useState({ name: "", phone: "", address: "", notes: "" });
   const [isProcessing, setIsProcessing] = useState(false);
+  const [findingLocation, setFindingLocation] = useState(false);
+  const [locationAccuracy, setLocationAccuracy] = useState<number | null>(null);
   const orderRequest = useRef<{ contents: string; token: string } | null>(null);
   const requestInFlight = useRef(false);
   const needsAddress = orderType === "Delivery";
 
   const { isShopOpen: shopOpen } = useShopStatus();
+
+  const useCurrentLocation = () => {
+    if (!navigator.geolocation) {
+      toast({ title: "Location is not available", description: "Your browser does not support location access.", variant: "destructive" });
+      return;
+    }
+    setFindingLocation(true);
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        const pin = `Map pin: https://maps.google.com/?q=${coords.latitude.toFixed(6)},${coords.longitude.toFixed(6)}`;
+        setForm((current) => ({ ...current, address: current.address.trim() ? `${current.address.trim()}\n${pin}` : pin }));
+        setLocationAccuracy(Math.round(coords.accuracy));
+        setFindingLocation(false);
+        toast({ title: "Location added", description: "Please add your building, floor, or nearby landmark." });
+      },
+      (error) => {
+        setFindingLocation(false);
+        const description = error.code === error.PERMISSION_DENIED
+          ? "Allow location access in your browser settings, then try again."
+          : error.code === error.TIMEOUT
+            ? "Finding your location timed out. Please try again or enter your address."
+            : "We couldn’t find your location. Please enter your address manually.";
+        toast({ title: "Could not get your location", description, variant: "destructive" });
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 },
+    );
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -125,9 +154,17 @@ const CheckoutPage = () => {
             </div>
             {needsAddress && (
               <div>
-                <label className="block text-sm font-medium text-foreground mb-1">Delivery Address *</label>
-                <textarea value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} rows={3} required
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                  <label htmlFor="delivery-address" className="block text-sm font-medium text-foreground">Delivery Address *</label>
+                  <button type="button" onClick={useCurrentLocation} disabled={findingLocation}
+                    className="inline-flex items-center gap-2 rounded-lg border border-primary/30 px-3 py-2 text-sm font-medium text-primary hover:bg-primary/5 disabled:opacity-60">
+                    {findingLocation ? <Loader2 className="h-4 w-4 animate-spin" /> : <MapPin className="h-4 w-4" />}
+                    {findingLocation ? "Finding location…" : "Use current location"}
+                  </button>
+                </div>
+                <textarea id="delivery-address" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} rows={3} required
                   className="w-full px-4 py-3 rounded-xl bg-background border border-border text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 resize-none transition-shadow" placeholder="Full delivery address" />
+                <p className="mt-1 text-xs text-muted-foreground">{locationAccuracy !== null ? `Location pin added (about ${locationAccuracy} m accuracy). ` : "Location is used only after you tap the button. "}Add your building, floor, or a nearby landmark. The shop receives the pin with your order.</p>
               </div>
             )}
             <div>
