@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../config/theme.dart';
 import '../../services/supabase_service.dart';
 
@@ -13,7 +14,19 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _passwordController = TextEditingController();
   bool _isLoading = false;
+  bool _rememberDevice = true;
   String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRememberPreference();
+  }
+
+  Future<void> _loadRememberPreference() async {
+    final remember = await SupabaseService.rememberOwnerSession();
+    if (mounted) setState(() => _rememberDevice = remember);
+  }
 
   Future<void> _handleLogin() async {
     if (_isLoading) return;
@@ -23,8 +36,12 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
+      await SupabaseService.setRememberOwnerSession(_rememberDevice);
       await SupabaseService.instance.loginOwner(_passwordController.text);
-      if (mounted) widget.onLoginSuccess();
+      if (mounted) {
+        TextInput.finishAutofillContext(shouldSave: true);
+        widget.onLoginSuccess();
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -115,16 +132,35 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 16),
                 ],
 
-                TextField(
-                  controller: _passwordController,
-                  obscureText: true,
-                  autofillHints: const [AutofillHints.password],
-                  onSubmitted: (_) => _handleLogin(),
-                  style: const TextStyle(color: AppTheme.textDark),
-                  decoration: const InputDecoration(
-                    labelText: 'Owner passcode',
-                    prefixIcon: Icon(Icons.lock_outline, color: AppTheme.textMuted),
+                AutofillGroup(
+                  child: TextField(
+                    controller: _passwordController,
+                    obscureText: true,
+                    autofillHints: const [AutofillHints.password],
+                    onSubmitted: (_) => _handleLogin(),
+                    style: const TextStyle(color: AppTheme.textDark),
+                    decoration: const InputDecoration(
+                      labelText: 'Owner passcode',
+                      prefixIcon: Icon(Icons.lock_outline, color: AppTheme.textMuted),
+                    ),
                   ),
+                ),
+                const SizedBox(height: 8),
+                CheckboxListTile(
+                  value: _rememberDevice,
+                  onChanged: _isLoading ? null : (value) {
+                    if (value == null) return;
+                    setState(() => _rememberDevice = value);
+                    SupabaseService.setRememberOwnerSession(value);
+                  },
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text('Remember this device', style: TextStyle(color: AppTheme.textDark)),
+                  subtitle: const Text(
+                    'Keep me signed in. Use your phone password manager to save the passcode.',
+                    style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
+                  ),
+                  activeColor: AppTheme.primaryAmber,
                 ),
                 const SizedBox(height: 24),
 

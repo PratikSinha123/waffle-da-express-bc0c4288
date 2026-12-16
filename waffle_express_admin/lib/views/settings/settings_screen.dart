@@ -4,6 +4,7 @@ import '../../config/theme.dart';
 import '../../providers/admin_provider.dart';
 import '../../services/notification_service.dart';
 import '../../services/supabase_service.dart';
+import 'change_passcode_dialog.dart';
 
 class SettingsScreen extends StatefulWidget {
   final VoidCallback onLogout;
@@ -44,6 +45,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _stallBannerLinkTextController = TextEditingController(text: admin.stallBannerLinkText);
 
     admin.fetchSettings();
+  }
+
+  Future<void> _changePasscode() async {
+    final changed = await showDialog<bool>(
+      context: context,
+      builder: (_) => const ChangePasscodeDialog(),
+    );
+    if (changed == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Owner passcode updated successfully.')),
+      );
+    }
   }
 
   @override
@@ -98,6 +111,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           },
                         ),
                       ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // Owner Account Security
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.lock_outline, color: AppTheme.primaryAmber),
+                        SizedBox(width: 8),
+                        Text(
+                          'Owner Account Security',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.textDark),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Change the passcode used to sign in to this admin app.',
+                      style: TextStyle(color: AppTheme.textMuted, fontSize: 13),
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: _changePasscode,
+                        icon: const Icon(Icons.password),
+                        label: const Text('CHANGE OWNER PASSCODE'),
+                      ),
                     ),
                   ],
                 ),

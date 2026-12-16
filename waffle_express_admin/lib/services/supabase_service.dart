@@ -1,4 +1,5 @@
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/constants.dart';
 import '../models/order_model.dart';
@@ -9,13 +10,29 @@ class SupabaseService {
   static final SupabaseService instance = SupabaseService._internal();
   SupabaseService._internal();
 
+  static const _rememberSessionPreference = 'remember_owner_session';
+  static const _sessionStorageKey = 'sb-ytlyquodnssesdcyrdrf-auth-token';
+
   SupabaseClient get client => Supabase.instance.client;
 
   static Future<void> initialize() async {
     await Supabase.initialize(
       url: AppConstants.supabaseUrl,
       publishableKey: AppConstants.supabaseAnonKey,
+      authOptions: FlutterAuthClientOptions(
+        localStorage: _OwnerSessionStorage(),
+      ),
     );
+  }
+
+  static Future<bool> rememberOwnerSession() async {
+    final preferences = await SharedPreferences.getInstance();
+    return preferences.getBool(_rememberSessionPreference) ?? true;
+  }
+
+  static Future<void> setRememberOwnerSession(bool remember) async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setBool(_rememberSessionPreference, remember);
   }
 
   // --- AUTHENTICATION ---
@@ -31,6 +48,19 @@ class SupabaseService {
       throw StateError('Staff access denied.');
     }
     return response;
+  }
+
+  Future<void> changeOwnerPasscode({
+    required String currentPasscode,
+    required String newPasscode,
+  }) async {
+    if (currentUser == null) throw StateError('Sign in again before changing the passcode.');
+    await client.auth.signInWithPassword(
+      email: _ownerLoginAlias,
+      password: currentPasscode,
+    );
+    if (!await canAccessOrders()) throw StateError('Staff access denied.');
+    await client.auth.updateUser(UserAttributes(password: newPasscode));
   }
 
   Future<void> logout() async {
@@ -138,5 +168,48 @@ class SupabaseService {
       'value': value,
       'updated_at': DateTime.now().toIso8601String(),
     });
+  }
+}
+
+class _OwnerSessionStorage extends LocalStorage {
+  late final SharedPreferencesLocalStorage _sessionStorage;
+  late final SharedPreferences _preferences;
+
+  bool get _shouldRemember =>
+      _preferences.getBool(SupabaseService._rememberSessionPreference) ?? true;
+
+  @override
+  Future<void> initialize() async {
+    _preferences = await SharedPreferences.getInstance();
+    _sessionStorage = SharedPreferencesLocalStorage(
+      persistSessionKey: SupabaseService._sessionStorageKey,
+    );
+    await _sessionStorage.initialize();
+  }
+
+  @override
+  Future<bool> hasAccessToken() async {
+    if (!_shouldRemember) {
+      await _sessionStorage.removePersistedSession();
+      return false;
+    }
+    return _sessionStorage.hasAccessToken();
+  }
+
+  @override
+  Future<String?> accessToken() =>
+      _shouldRemember ? _sessionStorage.accessToken() : Future.value(null);
+
+  @override
+  Future<void> removePersistedSession() =>
+      _sessionStorage.removePersistedSession();
+
+  @override
+  Future<void> persistSession(String persistSessionString) async {
+    if (_shouldRemember) {
+      await _sessionStorage.persistSession(persistSessionString);
+    } else {
+      await _sessionStorage.removePersistedSession();
+    }
   }
 }
