@@ -14,6 +14,7 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  bool _testingPush = false;
   late TextEditingController _deliveryFeeController;
 
   // Stall Schedule Controllers
@@ -131,7 +132,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       width: double.infinity,
                       child: ElevatedButton.icon(
                         icon: const Icon(Icons.notifications_active),
-                        label: const Text('TRIGGER TEST NOTIFICATION BANNER'),
+                        label: const Text('TEST LOCAL SOUND ONLY'),
                         onPressed: () async {
                           final messenger = ScaffoldMessenger.of(context);
                           await NotificationService.instance.showTestNotification();
@@ -148,21 +149,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       width: double.infinity,
                       child: OutlinedButton.icon(
                         icon: const Icon(Icons.sync),
-                        label: const Text('SYNC FCM TOKEN & PERMISSIONS'),
-                        onPressed: () async {
+                        label: Text(_testingPush ? 'TEST IN PROGRESS' : 'TEST FIREBASE PUSH'),
+                        onPressed: _testingPush ? null : () async {
                           final messenger = ScaffoldMessenger.of(context);
-                          final granted = await NotificationService.instance.forceNotificationCheck();
-                          if (mounted) {
-                            messenger.showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  granted
-                                      ? 'Push permissions active and FCM token synced!'
-                                      : 'Please allow notifications in Android Settings > Apps > Waffle Express Admin.',
-                                ),
-                              ),
-                            );
-                          }
+                          setState(() => _testingPush = true);
+                          messenger.showSnackBar(const SnackBar(
+                            content: Text('Lock the phone now. The server waits 12 seconds before sending.'),
+                          ));
+                          final result = await NotificationService.instance.testRemotePush();
+                          if (!mounted) return;
+                          setState(() => _testingPush = false);
+                          messenger.showSnackBar(SnackBar(content: Text(result)));
                         },
                       ),
                     ),

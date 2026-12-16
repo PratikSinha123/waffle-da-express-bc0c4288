@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 interface AuthContextType {
   isLoggedIn: boolean;
   loading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (identifier: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -45,9 +45,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => { active = false; };
   }, [userId]);
 
-  const login = async (email: string, password: string) => {
+  const login = async (identifier: string, password: string) => {
+    const digits = identifier.replace(/[ ()-]/g, "");
+    if (!/^([+]91|91)?[6-9]\d{9}$/.test(digits)) throw new Error("Enter a valid Indian mobile number.");
+    // The alias identifies a login only. Staff authorization always uses the authenticated user ID.
+    const input = new TextEncoder().encode("waffleda:staff:+91" + digits.slice(-10));
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", input));
+    const email = Array.from(digest.slice(0, 16), byte => byte.toString(16).padStart(2, "0")).join("") + "@staff.invalid";
     const { data: auth, error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error || !auth.user) throw new Error("Could not sign in. Check your email and password.");
+    if (error || !auth.user) throw new Error("Could not sign in. Check your staff login and password.");
 
     const { data, error: staffError } = await supabase.rpc("is_order_staff");
     if (staffError || data !== true) {

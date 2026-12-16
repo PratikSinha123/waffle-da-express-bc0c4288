@@ -39,8 +39,15 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    const test = payload.order_id === "DEVICE_TEST";
+    if (test) {
+      if (!payload.fcm_token?.trim()) return new Response("Missing device", { status: 400 });
+      await new Promise((resolve) => setTimeout(resolve, 12000));
+    }
     const result = await sendOrderPushNotifications({
       orderId: payload.order_id,
+      title: test ? "Waffle Da notification test" : undefined,
+      body: test ? "Firebase delivered this test. No order was placed." : undefined,
       customerName: payload.customer_name || "Customer",
       phone: payload.phone || "",
       orderType: payload.order_type || "Order",

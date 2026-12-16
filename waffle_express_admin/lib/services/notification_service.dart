@@ -17,13 +17,7 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 
     final data = message.data;
     final orderId = data['order_id'] ?? data['orderId'] ?? '';
-    final customerName = data['customer_name'] ?? '';
-    final phone = data['phone'] ?? '';
-    final total = data['total'] ?? '';
-    final fallbackBody = orderId.isNotEmpty
-        ? 'Order #$orderId${customerName.isNotEmpty ? ' • $customerName' : ''}${phone.isNotEmpty ? ' ($phone)' : ''}${total.isNotEmpty ? ' • ₹$total' : ''}'
-        : 'Check order dashboard';
-
+    final fallbackBody = orderId.isNotEmpty ? 'New order received' : 'Check order dashboard';
     await NotificationService.instance.showHighPriorityNotification(
       title: data['title'] ?? '🧇 NEW ORDER RECEIVED!',
       body: data['body'] ?? fallbackBody,
@@ -118,26 +112,20 @@ class NotificationService {
       );
       debugPrint('User granted FCM permission: ${settings.authorizationStatus}');
 
-      FirebaseMessaging.instance.subscribeToTopic('admin_orders').catchError((e) {
+      FirebaseMessaging.instance.unsubscribeFromTopic('admin_orders').catchError((e) {
         debugPrint('FCM topic error: $e');
       });
 
       await syncFcmToken();
 
       FirebaseMessaging.instance.onTokenRefresh.listen((newToken) {
-        debugPrint('FCM TOKEN REFRESHED: $newToken');
         _saveFcmTokenToSupabase(newToken);
       });
 
       FirebaseMessaging.onMessage.listen((RemoteMessage message) {
         debugPrint('Got FCM message in foreground: ${message.messageId}');
         final data = message.data;
-        final phone = data['phone']?.toString() ?? '';
-        final customerName = data['customer_name']?.toString() ?? '';
-        final rawBody = message.notification?.body ?? data['body'] ?? 'Check order dashboard';
-        final body = (phone.isNotEmpty && !rawBody.contains(phone))
-            ? '$rawBody\n$customerName ($phone)'
-            : rawBody;
+        final body = message.notification?.body ?? data['body'] ?? 'Check order dashboard';
         showHighPriorityNotification(
           title: message.notification?.title ?? data['title'] ?? '🧇 NEW ORDER RECEIVED!',
           body: body,
@@ -148,57 +136,59 @@ class NotificationService {
     }
   }
 
-  Future<void> syncFcmToken() async {
-    if (SupabaseService.instance.currentUser == null) return;
+  Future<String?> syncFcmToken() async {
+    if (SupabaseService.instance.currentUser == null) return null;
     try {
       await Firebase.initializeApp();
       final token = await FirebaseMessaging.instance.getToken();
-      if (token != null && token.isNotEmpty) {
-        debugPrint('FCM REGISTERED DEVICE TOKEN: $token');
-        await _saveFcmTokenToSupabase(token);
+      if (token != null && token.isNotEmpty && await _saveFcmTokenToSupabase(token)) {
+        return token;
       }
-    } catch (e) {
-      debugPrint('FCM token sync notice: $e');
+    } catch (_) {
+      debugPrint('Firebase device registration unavailable');
     }
+    return null;
   }
 
-  Future<void> _saveFcmTokenToSupabase(String token) async {
-    if (SupabaseService.instance.currentUser == null) return;
+  Future<bool> _saveFcmTokenToSupabase(String token) async {
+    if (SupabaseService.instance.currentUser == null) return false;
     try {
       await SupabaseService.instance.client.rpc(
-        'save_admin_fcm_token',
-        params: {'fcm_token': token},
+        'save_admin_fcm_token', params: {'fcm_token': token},
       );
-    } catch (e) {
-      debugPrint('Error saving FCM token to Supabase: $e');
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
-  Future<bool> forceNotificationCheck() async {
-    await _ensureLocalNotificationsInitialized(requestPermissions: true);
-    final androidImplementation = _notificationsPlugin
-        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-
-    final granted = await androidImplementation?.requestNotificationsPermission() ?? true;
-    await syncFcmToken();
+  Future<String> testRemotePush() async {
     try {
-      await FirebaseMessaging.instance.subscribeToTopic('admin_orders');
-    } catch (e) {
-      debugPrint('Force check topic error: $e');
+      await _ensureLocalNotificationsInitialized(requestPermissions: true);
+      final android = _notificationsPlugin
+          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      if (await android?.requestNotificationsPermission() == false) {
+        return 'Allow notifications in Android settings and try again.';
+      }
+      final token = await syncFcmToken();
+      if (token == null) return 'Registration failed. Check staff login and Google Play services.';
+      final response = await SupabaseService.instance.client.functions.invoke(
+        'send-order-notification',
+        body: {'order_id': 'DEVICE_TEST', 'fcm_token': token},
+      );
+      if (response.data['configured'] != true) return 'Firebase server credentials are missing.';
+      return response.data['success'] == true
+          ? 'Firebase accepted the test. Check the notification tray for delivery.'
+          : 'Firebase did not accept the test. Check the registered device and server logs.';
+    } catch (_) {
+      return 'Could not complete the remote test. Check your connection and staff login.';
     }
-
-    await showHighPriorityNotification(
-      title: '🔔 NOTIFICATION FORCE CHECK',
-      body: 'Loud chime notification system is 100% active on this device!',
-    );
-
-    return granted;
   }
 
   Future<void> showOrderNotification(OrderModel order) async {
     await showHighPriorityNotification(
       title: '🧇 NEW ORDER RECEIVED!',
-      body: 'Order #${order.id}\nCustomer: ${order.customerName} (${order.phone})\nTotal: ₹${order.total.toStringAsFixed(0)} • ${order.orderType}',
+      body: 'Open the staff dashboard to view this order.',
     );
   }
 
@@ -226,7 +216,7 @@ class NotificationService {
       largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
       ticker: '🧇 NEW ORDER!',
       fullScreenIntent: true,
-      visibility: NotificationVisibility.public,
+      visibility: NotificationVisibility.private,
       playSound: true,
       sound: const RawResourceAndroidNotificationSound('order_chime'),
       enableVibration: true,

@@ -5,7 +5,7 @@ import { useToast } from "@/hooks/use-toast";
 import { LogIn } from "lucide-react";
 
 const Login: React.FC = () => {
-  const [email, setEmail] = useState("");
+  const [mobile, setMobile] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const { login } = useAuth();
@@ -22,7 +22,7 @@ const Login: React.FC = () => {
     e.preventDefault();
     setSubmitting(true);
     try {
-      await login(email.trim(), password);
+      await login(mobile.trim(), password);
       navigate(from, { replace: true });
     } catch (error) {
       toast({ title: error instanceof Error ? error.message : "Sign-in failed", variant: "destructive" });
@@ -40,9 +40,9 @@ const Login: React.FC = () => {
         </div>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
-            <label htmlFor="staff-email" className="text-sm font-medium text-muted-foreground ml-1">Staff email</label>
-            <input id="staff-email" type="email" autoComplete="username" required
-              value={email} onChange={(e) => setEmail(e.target.value)}
+            <label htmlFor="staff-mobile" className="text-sm font-medium text-muted-foreground ml-1">Staff mobile number</label>
+            <input id="staff-mobile" type="tel" autoComplete="username" required
+              value={mobile} onChange={(e) => setMobile(e.target.value)}
               className="w-full px-4 py-3 rounded-xl bg-background border border-border" />
           </div>
           <div className="space-y-2">

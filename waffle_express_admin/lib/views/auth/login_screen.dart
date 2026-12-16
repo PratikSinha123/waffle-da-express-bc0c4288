@@ -11,7 +11,7 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _emailController = TextEditingController();
+  final _loginController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _isLoading = false;
   String? _errorMessage;
@@ -24,12 +24,12 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      await SupabaseService.instance.login(_emailController.text.trim(), _passwordController.text);
+      await SupabaseService.instance.login(_loginController.text.trim(), _passwordController.text);
       if (mounted) widget.onLoginSuccess();
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = 'Could not sign in. Check your staff email and password.';
+        _errorMessage = 'Could not sign in. Check your mobile number and password.';
         _isLoading = false;
       });
     }
@@ -37,7 +37,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   void dispose() {
-    _emailController.dispose();
+    _loginController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
@@ -118,10 +118,10 @@ class _LoginScreenState extends State<LoginScreen> {
                 ],
 
                 TextField(
-                  controller: _emailController,
-                  keyboardType: TextInputType.emailAddress,
+                  controller: _loginController,
+                  keyboardType: TextInputType.phone,
                   autofillHints: const [AutofillHints.username],
-                  decoration: const InputDecoration(labelText: 'Staff email'),
+                  decoration: const InputDecoration(labelText: 'Staff mobile number'),
                 ),
                 const SizedBox(height: 12),
                 TextField(

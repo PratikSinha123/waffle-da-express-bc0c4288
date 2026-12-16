@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/constants.dart';
 import '../models/order_model.dart';
@@ -18,8 +21,16 @@ class SupabaseService {
   }
 
   // --- AUTHENTICATION ---
-  Future<AuthResponse> login(String email, String password) async {
-    final response = await client.auth.signInWithPassword(email: email, password: password);
+  Future<AuthResponse> login(String identifier, String password) async {
+    final digits = identifier.replaceAll(RegExp(r'[ ()-]'), '');
+    if (!RegExp(r'^([+]91|91)?[6-9]\d{9}$').hasMatch(digits)) {
+      throw const FormatException('Invalid mobile number');
+    }
+    final input = 'waffleda:staff:+91${digits.substring(digits.length - 10)}';
+    final alias = sha256.convert(utf8.encode(input)).toString().substring(0, 32);
+    final response = await client.auth.signInWithPassword(
+      email: '$alias@staff.invalid', password: password,
+    );
     if (!await canAccessOrders()) {
       await logout();
       throw StateError('This account cannot access staff orders.');
@@ -28,6 +39,14 @@ class SupabaseService {
   }
 
   Future<void> logout() async {
+    try {
+      final token = await FirebaseMessaging.instance.getToken().timeout(const Duration(seconds: 3));
+      if (token != null) {
+        await client.rpc('remove_admin_fcm_token', params: {'fcm_token': token});
+      }
+    } catch (_) {
+      // A push service outage must not prevent logout.
+    }
     await client.auth.signOut();
   }
 

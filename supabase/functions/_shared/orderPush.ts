@@ -84,11 +84,9 @@ async function getFirebaseAccessToken(sa: ServiceAccount): Promise<string> {
   return tokenJson.access_token as string;
 }
 
-function buildFcmMessage(target: { token: string } | { topic: string }, payload: OrderPushPayload) {
+function buildFcmMessage(target: { token: string }, payload: OrderPushPayload) {
   const title = payload.title || "🧇 NEW ORDER RECEIVED!";
-  const body = payload.body ||
-    `Order #${payload.orderId} • ${payload.customerName} (${payload.phone}) • ₹${payload.total} • ${payload.orderType}`;
-
+  const body = payload.body || "Open the staff dashboard to view this order.";
   return {
     message: {
       ...target,
@@ -98,12 +96,6 @@ function buildFcmMessage(target: { token: string } | { topic: string }, payload:
         body,
         order_id: payload.orderId,
         orderId: payload.orderId,
-        customer_name: payload.customerName,
-        phone: payload.phone,
-        order_type: payload.orderType,
-        total: String(payload.total),
-        items_count: String(payload.itemsCount),
-        items_summary: payload.itemsSummary || "",
         click_action: "FLUTTER_NOTIFICATION_CLICK",
         timestamp: new Date().toISOString(),
       },
@@ -116,7 +108,7 @@ function buildFcmMessage(target: { token: string } | { topic: string }, payload:
           sound: "order_chime",
           default_sound: false,
           notification_priority: "PRIORITY_MAX",
-          visibility: "PUBLIC",
+          visibility: "PRIVATE",
           ticker: "🧇 NEW ORDER!",
           click_action: "FLUTTER_NOTIFICATION_CLICK",
           tag: payload.orderId,
@@ -159,33 +151,15 @@ export async function sendOrderPushNotifications(payload: OrderPushPayload) {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  const tokens = new Set<string>();
-  if (payload.fcmToken?.trim()) {
-    tokens.add(payload.fcmToken.trim());
-  } else {
-    const [{ data: subRows }, { data: settingRow }] = await Promise.all([
-      client.from("push_subscriptions").select("endpoint, p256dh"),
-      client.from("settings").select("value").eq("key", "admin_fcm_token").maybeSingle(),
-    ]);
-
-    for (const row of subRows ?? []) {
-      const endpoint = String(row.endpoint ?? "");
-      if (endpoint.startsWith("fcm:")) {
-        tokens.add(endpoint.slice(4));
-      } else if (row.p256dh === "fcm_token" || row.p256dh === "fcm") {
-        tokens.add(endpoint);
-      }
-    }
-    if (settingRow?.value) {
-      tokens.add(String(settingRow.value).trim());
-    }
-  }
+  let query = client.from("staff_push_devices").select("token");
+  if (payload.fcmToken) query = query.eq("token", payload.fcmToken);
+  const { data, error } = await query;
+  if (error) throw new Error("Cannot load staff devices");
+  const targets = (data ?? []).map(({ token }) => ({ token: String(token) }));
+  if (!targets.length) return { configured: true, sent: 0, failed: 0 };
 
   const accessToken = await getFirebaseAccessToken(sa);
   const fcmUrl = `https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`;
-  const targets: Array<{ token: string } | { topic: string }> = tokens.size > 0
-    ? [...tokens].filter(Boolean).map((token) => ({ token }))
-    : [{ topic: "admin_orders" }];
 
   let sent = 0;
   let failed = 0;
@@ -208,15 +182,14 @@ export async function sendOrderPushNotifications(payload: OrderPushPayload) {
     }
     const errText = await res.text().catch(() => "");
     failed++;
-    console.error("FCM v1 send failed:", res.status, errText);
-    if ("token" in target && (res.status === 404 || errText.includes("UNREGISTERED"))) {
+    console.error("FCM v1 send failed:", res.status);
+    if (errText.includes("UNREGISTERED")) {
       invalidTokens.push(target.token);
     }
   }));
 
   if (invalidTokens.length > 0) {
-    const endpointsToRemove = invalidTokens.flatMap((t) => [t, `fcm:${t}`]);
-    await client.from("push_subscriptions").delete().in("endpoint", endpointsToRemove);
+    await client.from("staff_push_devices").delete().in("token", invalidTokens);
   }
 
   return { configured: true, sent, failed };
