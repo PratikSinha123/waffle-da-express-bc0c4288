@@ -9,9 +9,6 @@ import { OrderProvider } from "@/context/OrderContext";
 import { MenuProvider } from "@/context/MenuContext";
 import { ShopStatusProvider } from "@/context/ShopStatusContext";
 import { StallScheduleProvider } from "@/context/StallScheduleContext";
-import { AuthProvider } from "@/context/AuthContext";
-import ProtectedRoute from "@/routes/ProtectedRoute";
-import AdminLayout from "@/layouts/AdminLayout";
 import Navbar from "@/components/Navbar";
 import PageTransition from "@/components/PageTransition";
 import Index from "./pages/Index";
@@ -26,15 +23,6 @@ import TermsPage from "./pages/TermsPage";
 import RefundsPage from "./pages/RefundsPage";
 import StallMenuPage from "./pages/StallMenuPage";
 import NotFound from "./pages/NotFound";
-
-// Admin Pages
-import AdminLogin from "./pages/admin/Login";
-import AdminDashboard from "./pages/admin/Dashboard";
-import AdminOrders from "./pages/admin/Orders";
-import AdminProducts from "./pages/admin/Products";
-import AdminCustomers from "./pages/admin/Customers";
-import AdminOffers from "./pages/admin/Offers";
-import AdminSettings from "./pages/admin/Settings";
 
 const queryClient = new QueryClient();
 
@@ -57,17 +45,6 @@ const AnimatedRoutes = () => {
         <Route path="/terms" element={<PageTransition><TermsPage /></PageTransition>} />
         <Route path="/refunds" element={<PageTransition><RefundsPage /></PageTransition>} />
 
-        {/* Admin Routes */}
-        <Route path="/admin/login" element={<AdminLogin />} />
-        <Route path="/admin" element={<ProtectedRoute><OrderProvider staffMode><AdminLayout /></OrderProvider></ProtectedRoute>}>
-          <Route index element={<AdminDashboard />} />
-          <Route path="orders" element={<AdminOrders />} />
-          <Route path="products" element={<AdminProducts />} />
-          <Route path="customers" element={<AdminCustomers />} />
-          <Route path="offers" element={<AdminOffers />} />
-          <Route path="settings" element={<AdminSettings />} />
-        </Route>
-
         <Route path="*" element={<PageTransition><NotFound /></PageTransition>} />
       </Routes>
     </AnimatePresence>
@@ -77,24 +54,22 @@ const AnimatedRoutes = () => {
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
-      <AuthProvider>
-        <ShopStatusProvider>
-          <StallScheduleProvider>
-            <MenuProvider>
-              <CartProvider>
-                <OrderProvider>
-                  <Toaster />
-                  <Sonner />
-                  <BrowserRouter>
-                    <Navbar />
-                    <AnimatedRoutes />
-                  </BrowserRouter>
-                </OrderProvider>
-              </CartProvider>
-            </MenuProvider>
-          </StallScheduleProvider>
-        </ShopStatusProvider>
-      </AuthProvider>
+      <ShopStatusProvider>
+        <StallScheduleProvider>
+          <MenuProvider>
+            <CartProvider>
+              <OrderProvider>
+                <Toaster />
+                <Sonner />
+                <BrowserRouter>
+                  <Navbar />
+                  <AnimatedRoutes />
+                </BrowserRouter>
+              </OrderProvider>
+            </CartProvider>
+          </MenuProvider>
+        </StallScheduleProvider>
+      </ShopStatusProvider>
     </TooltipProvider>
   </QueryClientProvider>
 );

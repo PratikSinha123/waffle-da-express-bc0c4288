@@ -11,8 +11,6 @@
     }
   ],
   "rewrites": [
-    { "source": "/admin/(.*)", "destination": "/" },
-    { "source": "/admin", "destination": "/" },
-    { "source": "/((?!api/|.*\\.).*)", "destination": "/" }
+    { "source": "/((?![aA][dD][mM][iI][nN](?:/|$)|api/|.*\\.).*)", "destination": "/" }
   ]
 }
