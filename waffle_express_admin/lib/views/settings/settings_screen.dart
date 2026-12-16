@@ -16,6 +16,7 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _testingPush = false;
+  String _stallProductQuery = '';
   late TextEditingController _deliveryFeeController;
 
   // Stall Schedule Controllers
@@ -62,6 +63,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final admin = context.watch<AdminProvider>();
+    final normalizedStallQuery = _stallProductQuery.trim().toLowerCase();
+    final filteredStallItems = admin.menuItems.where((item) {
+      return normalizedStallQuery.isEmpty ||
+          item.name.toLowerCase().contains(normalizedStallQuery) ||
+          item.category.toLowerCase().contains(normalizedStallQuery);
+    }).toList();
 
     return Scaffold(
       backgroundColor: AppTheme.creamyBackground,
@@ -409,13 +416,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     const SizedBox(height: 12),
                     if (admin.menuItems.isEmpty)
                       const Text('No menu items loaded.', style: TextStyle(color: AppTheme.textMuted))
-                    else
+                    else ...[
+                      TextField(
+                        onChanged: (value) => setState(() => _stallProductQuery = value),
+                        style: const TextStyle(color: AppTheme.textDark),
+                        decoration: InputDecoration(
+                          hintText: 'Search stall products',
+                          prefixIcon: const Icon(Icons.search),
+                          suffixIcon: _stallProductQuery.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: 'Clear search',
+                                  icon: const Icon(Icons.close),
+                                  onPressed: () => setState(() => _stallProductQuery = ''),
+                                ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      if (filteredStallItems.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 16),
+                          child: Center(
+                            child: Text('No matching products.', style: TextStyle(color: AppTheme.textMuted)),
+                          ),
+                        )
+                      else
                       ListView.builder(
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
-                        itemCount: admin.menuItems.length,
+                        itemCount: filteredStallItems.length,
                         itemBuilder: (context, index) {
-                          final item = admin.menuItems[index];
+                          final item = filteredStallItems[index];
                           final isSelected = admin.stallItemIds.contains(item.id);
                           return CheckboxListTile(
                             title: Text(item.name, style: const TextStyle(color: AppTheme.textDark, fontWeight: FontWeight.w600)),
@@ -429,6 +460,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           );
                         },
                       ),
+                    ],
                   ],
                 ),
               ),
