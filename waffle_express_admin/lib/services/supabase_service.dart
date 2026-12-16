@@ -1,6 +1,3 @@
-import 'dart:convert';
-import 'package:flutter/services.dart';
-import 'package:crypto/crypto.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/constants.dart';
@@ -22,32 +19,16 @@ class SupabaseService {
   }
 
   // --- AUTHENTICATION ---
-  static String staffAlias(String identifier) {
-    final digits = identifier.replaceAll(RegExp(r'[ ()-]'), '');
-    if (!RegExp(r'^([+]91|91)?[6-9]\d{9}$').hasMatch(digits)) {
-      throw const FormatException('Invalid mobile number');
-    }
-    final input = 'waffleda:staff:+91${digits.substring(digits.length - 10)}';
-    final alias = sha256.convert(utf8.encode(input)).toString().substring(0, 32);
-    return '$alias@staff.invalid';
-  }
+  static const _ownerLoginAlias =
+      '643d0c9a0c15700694e04b7c4fff3e57@staff.invalid';
 
-  Future<AuthResponse> login(String identifier, String password) async {
-    final email = staffAlias(identifier);
+  Future<AuthResponse> loginOwner(String password) async {
     final response = await client.auth.signInWithPassword(
-      email: email, password: password,
+      email: _ownerLoginAlias, password: password,
     );
-    try {
-      final challenge = await client.rpc('android_login_challenge') as String;
-      final certificates = await const MethodChannel('waffle/staff')
-          .invokeListMethod<String>('attest', challenge);
-      await client.functions.invoke('verify-staff-app', body: {
-        'challenge': challenge, 'certificates': certificates,
-      });
-      if (!await canAccessOrders()) throw StateError('Staff access denied');
-    } catch (_) {
+    if (!await canAccessOrders()) {
       await client.auth.signOut(scope: SignOutScope.local);
-      throw StateError('App verification failed. Check your connection and use the approved APK.');
+      throw StateError('Staff access denied.');
     }
     return response;
   }

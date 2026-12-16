@@ -11,7 +11,6 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _loginController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _isLoading = false;
   String? _errorMessage;
@@ -24,12 +23,12 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      await SupabaseService.instance.login(_loginController.text.trim(), _passwordController.text);
+      await SupabaseService.instance.loginOwner(_passwordController.text);
       if (mounted) widget.onLoginSuccess();
     } catch (error) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = error is StateError ? error.message : 'Could not sign in. Check your mobile number and password.';
+        _errorMessage = error is StateError ? error.message : 'Could not sign in. Check the passcode.';
         _isLoading = false;
       });
     }
@@ -37,7 +36,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   void dispose() {
-    _loginController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
@@ -118,20 +116,13 @@ class _LoginScreenState extends State<LoginScreen> {
                 ],
 
                 TextField(
-                  controller: _loginController,
-                  keyboardType: TextInputType.phone,
-                  autofillHints: const [AutofillHints.username],
-                  decoration: const InputDecoration(labelText: 'Staff mobile number'),
-                ),
-                const SizedBox(height: 12),
-                TextField(
                   controller: _passwordController,
                   obscureText: true,
                   autofillHints: const [AutofillHints.password],
                   onSubmitted: (_) => _handleLogin(),
                   style: const TextStyle(color: AppTheme.textDark),
                   decoration: const InputDecoration(
-                    labelText: 'Password',
+                    labelText: 'Owner passcode',
                     prefixIcon: Icon(Icons.lock_outline, color: AppTheme.textMuted),
                   ),
                 ),
