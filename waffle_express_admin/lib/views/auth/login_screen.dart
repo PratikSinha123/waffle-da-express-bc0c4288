@@ -26,10 +26,10 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       await SupabaseService.instance.login(_loginController.text.trim(), _passwordController.text);
       if (mounted) widget.onLoginSuccess();
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = 'Could not sign in. Check your mobile number and password.';
+        _errorMessage = error is StateError ? error.message : 'Could not sign in. Check your mobile number and password.';
         _isLoading = false;
       });
     }

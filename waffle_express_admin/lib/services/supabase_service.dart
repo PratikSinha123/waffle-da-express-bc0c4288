@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/services.dart';
 import 'package:crypto/crypto.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -16,24 +17,37 @@ class SupabaseService {
   static Future<void> initialize() async {
     await Supabase.initialize(
       url: AppConstants.supabaseUrl,
-      anonKey: AppConstants.supabaseAnonKey,
+      publishableKey: AppConstants.supabaseAnonKey,
     );
   }
 
   // --- AUTHENTICATION ---
-  Future<AuthResponse> login(String identifier, String password) async {
+  static String staffAlias(String identifier) {
     final digits = identifier.replaceAll(RegExp(r'[ ()-]'), '');
     if (!RegExp(r'^([+]91|91)?[6-9]\d{9}$').hasMatch(digits)) {
       throw const FormatException('Invalid mobile number');
     }
     final input = 'waffleda:staff:+91${digits.substring(digits.length - 10)}';
     final alias = sha256.convert(utf8.encode(input)).toString().substring(0, 32);
+    return '$alias@staff.invalid';
+  }
+
+  Future<AuthResponse> login(String identifier, String password) async {
+    final email = staffAlias(identifier);
     final response = await client.auth.signInWithPassword(
-      email: '$alias@staff.invalid', password: password,
+      email: email, password: password,
     );
-    if (!await canAccessOrders()) {
-      await logout();
-      throw StateError('This account cannot access staff orders.');
+    try {
+      final challenge = await client.rpc('android_login_challenge') as String;
+      final certificates = await const MethodChannel('waffle/staff')
+          .invokeListMethod<String>('attest', challenge);
+      await client.functions.invoke('verify-staff-app', body: {
+        'challenge': challenge, 'certificates': certificates,
+      });
+      if (!await canAccessOrders()) throw StateError('Staff access denied');
+    } catch (_) {
+      await client.auth.signOut(scope: SignOutScope.local);
+      throw StateError('App verification failed. Check your connection and use the approved APK.');
     }
     return response;
   }

@@ -10,3 +10,6 @@ verify_jwt = false
 
 [functions.send-order-notification]
 verify_jwt = false
+
+[functions.verify-staff-app]
+verify_jwt = false

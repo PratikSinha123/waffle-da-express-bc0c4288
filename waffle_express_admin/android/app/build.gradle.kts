@@ -27,9 +27,22 @@ android {
         versionName = flutter.versionName
     }
 
+    val keyDir = File(System.getProperty("user.home"), ".android/waffle-release")
+    signingConfigs {
+        create("owner") {
+            storeFile = keyDir.resolve("owner.p12")
+            keyAlias = "waffle"
+            val passwordFile = keyDir.resolve("signing.pass")
+            if (passwordFile.isFile) {
+                storePassword = passwordFile.readText().trim()
+                keyPassword = storePassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("owner")
             isMinifyEnabled = false
             isShrinkResources = false
         }
