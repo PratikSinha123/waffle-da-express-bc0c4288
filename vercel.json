@@ -11,6 +11,45 @@
     }
   ],
   "rewrites": [
-    { "source": "/((?![aA][dD][mM][iI][nN](?:/|$)|api/|.*\\.).*)", "destination": "/" }
+    {
+      "source": "/menu",
+      "destination": "/"
+    },
+    {
+      "source": "/stall-menu",
+      "destination": "/"
+    },
+    {
+      "source": "/cart",
+      "destination": "/"
+    },
+    {
+      "source": "/checkout",
+      "destination": "/"
+    },
+    {
+      "source": "/track-order",
+      "destination": "/"
+    },
+    {
+      "source": "/offers",
+      "destination": "/"
+    },
+    {
+      "source": "/payment-status",
+      "destination": "/"
+    },
+    {
+      "source": "/contact",
+      "destination": "/"
+    },
+    {
+      "source": "/terms",
+      "destination": "/"
+    },
+    {
+      "source": "/refunds",
+      "destination": "/"
+    }
   ]
 }
